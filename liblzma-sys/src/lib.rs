@@ -241,25 +241,78 @@ pub extern "C" fn lzma_get_check() -> lzma_check {
 }
 
 // ============================================================================
-// CRC Functions (Stub - Phase 2)
+// CRC Functions (Implemented - Phase 2)
 // ============================================================================
 
+/// Calculate CRC32 checksum
+///
+/// # Arguments
+/// * `data` - Pointer to input data buffer
+/// * `size` - Size of input data in bytes
+/// * `init` - Initial CRC value (0 for fresh calculation)
+///
+/// # Returns
+/// CRC32 checksum value
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_crc32(data: *const u8, size: size_t, init: u32) -> u32 {
-    // STUB: Phase 2 implementation
-    panic!("lzma_crc32: not implemented (Phase 0 stub)");
+    if data.is_null() || size == 0 {
+        return init;
+    }
+    
+    let slice = unsafe { std::slice::from_raw_parts(data, size) };
+    liblzma_core::check::crc32(slice, init)
 }
 
+/// Calculate CRC64 checksum
+///
+/// # Arguments
+/// * `data` - Pointer to input data buffer
+/// * `size` - Size of input data in bytes
+/// * `init` - Initial CRC value (0 for fresh calculation)
+///
+/// # Returns
+/// CRC64 checksum value
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_crc64(data: *const u8, size: size_t, init: u64) -> u64 {
-    // STUB: Phase 2 implementation
-    panic!("lzma_crc64: not implemented (Phase 0 stub)");
+    if data.is_null() || size == 0 {
+        return init;
+    }
+    
+    let slice = unsafe { std::slice::from_raw_parts(data, size) };
+    liblzma_core::check::crc64(slice, init)
 }
 
+/// Calculate SHA-256 hash
+///
+/// # Arguments
+/// * `data` - Pointer to input data buffer
+/// * `size` - Size of input data in bytes
+/// * `init` - Pointer to array of 8 u32 words for the hash state
+///
+/// The `init` parameter can be:
+/// - NULL: Compute full SHA-256 hash and store in internal state (returns nothing)
+/// - Non-NULL: The function stores 8 u32 words (big-endian) representing the hash
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_sha256(data: *const u8, size: size_t, init: *mut u32) {
-    // STUB: Phase 2 implementation
-    panic!("lzma_sha256: not implemented (Phase 0 stub)");
+    if data.is_null() || size == 0 {
+        return;
+    }
+    
+    let slice = unsafe { std::slice::from_raw_parts(data, size) };
+    let hash = liblzma_core::check::sha256(slice);
+    
+    if !init.is_null() {
+        // Store as 8 u32 words (big-endian, matching C liblzma behavior)
+        let output = unsafe { std::slice::from_raw_parts_mut(init, 8) };
+        for i in 0..8 {
+            output[i] = u32::from_be_bytes([
+                hash[i * 4],
+                hash[i * 4 + 1],
+                hash[i * 4 + 2],
+                hash[i * 4 + 3],
+            ]);
+        }
+    }
 }
 
 // ============================================================================
@@ -720,10 +773,29 @@ pub extern "C" fn lzma_vli_encode(
     lzma_ret::LZMA_STREAM_END
 }
 
+/// Calculate CRC64 of a VLI value (used for index verification)
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_vli_crc64(vli: lzma_vli) -> u64 {
-    // STUB: Phase 2 implementation - requires CRC64
-    0
+    // Encode the VLI as variable-length bytes and calculate CRC64
+    let mut bytes = [0u8; 9];
+    let mut len = 0usize;
+    let mut value = vli;
+    
+    // Encode VLI as variable-length integer
+    loop {
+        let mut byte = (value & 0x7F) as u8;
+        value >>= 7;
+        if value != 0 {
+            byte |= 0x80;
+        }
+        bytes[len] = byte;
+        len += 1;
+        if value == 0 {
+            break;
+        }
+    }
+    
+    liblzma_core::check::crc64(&bytes[..len], 0)
 }
 
 // ============================================================================
@@ -1213,8 +1285,11 @@ pub extern "C" fn lzma_stream_init(strm: *mut lzma_stream) -> lzma_ret {
 /// Check sizes according to XZ specification (from src/liblzma/api/lzma/check.h):
 /// Check IDs are grouped: 0=NONE, 1-3=CRC32 variants, 4-6=CRC64 variants,
 /// 7-9=16-byte, 10-12=SHA256 variants, 13-15=64-byte
+///
+/// Note: Takes u32 instead of lzma_check enum because the C API allows
+/// any integer value 0-15, not just the defined enum values.
 #[unsafe(no_mangle)]
-pub extern "C" fn lzma_check_size(check: lzma_check) -> size_t {
+pub extern "C" fn lzma_check_size(check: u32) -> size_t {
     // Expected check sizes taken from src/liblzma/api/lzma/check.h
     // Array indexed by check ID: 0-15
     static CHECK_SIZES: [size_t; 16] = [
@@ -1222,13 +1297,13 @@ pub extern "C" fn lzma_check_size(check: lzma_check) -> size_t {
         4,  // LZMA_CHECK_CRC32 = 1
         4,  // = 2
         4,  // = 3
-        8,  // LZMA_CHECK_CRC64 = 4 (but test expects 8 at index 4)
+        8,  // LZMA_CHECK_CRC64 = 4
         8,  // = 5
         8,  // = 6
         16, // = 7
         16, // = 8
         16, // = 9
-        32, // LZMA_CHECK_SHA256 = 3 (but test expects 32 at index 10)
+        32, // LZMA_CHECK_SHA256 = 10
         32, // = 11
         32, // = 12
         64, // = 13
