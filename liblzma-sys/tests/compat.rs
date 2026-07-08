@@ -82,6 +82,18 @@ fn run_c_test_function(
     // Clean up
     let _ = std::fs::remove_file(&test_bin);
 
+    // Capture output for error reporting
+    let stdout = String::from_utf8_lossy(&run_output.stdout);
+    let stderr = String::from_utf8_lossy(&run_output.stderr);
+
+    if !run_output.status.success() {
+        // Return output along with failure status
+        return Err(format!(
+            "Test failed with output:\nstdout:\n{}\nstderr:\n{}",
+            stdout, stderr
+        ));
+    }
+
     // Return true if test passed
     Ok(run_output.status.success())
 }
