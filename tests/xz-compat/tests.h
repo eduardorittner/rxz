@@ -12,6 +12,7 @@
 #ifndef LZMA_TESTS_H
 #define LZMA_TESTS_H
 
+#include "config.h"
 #include "sysdefs.h"
 #include "tuklib_integer.h"
 #include "lzma.h"

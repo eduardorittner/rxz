@@ -15,11 +15,10 @@ fn get_workspace_root() -> PathBuf {
     PathBuf::from(manifest_dir).parent().unwrap().to_path_buf()
 }
 
-/// Build the library if needed
+/// Build the library if needed (debug profile for tests)
 fn build_library(workspace_root: &Path) -> Result<(), String> {
     let output = Command::new("cargo")
         .arg("build")
-        .arg("--release")
         .arg("-p")
         .arg("liblzma-sys")
         .current_dir(workspace_root)
@@ -41,10 +40,11 @@ fn run_c_test_function(
     test_func: &str,
     workspace_root: &Path,
 ) -> Result<bool, String> {
-    let tests_dir = workspace_root.join("tests");
+    let tests_dir = workspace_root.join("tests").join("xz-compat");
     let c_file = tests_dir.join(format!("{}.c", test_file));
     let test_bin = tests_dir.join(format!("{}_{}", test_file, test_func));
-    let lib_dir = workspace_root.join("target").join("release");
+    // Use debug library for tests (matches cargo test profile)
+    let lib_dir = workspace_root.join("target").join("debug");
 
     // Check if test file exists
     if !c_file.exists() {
@@ -52,17 +52,18 @@ fn run_c_test_function(
     }
 
     // Compile test with specific test function filter
+    // The xz-compat directory contains all required headers (copied from xz source)
+    // Note: Library must come AFTER source file for GCC linker
+    let lib_static = lib_dir.join("libliblzma_sys.a");
     let compile_output = Command::new("gcc")
         .arg("-I")
         .arg(workspace_root.join("liblzma-sys").join("src"))
         .arg("-I")
         .arg(&tests_dir)
-        .arg("-L")
-        .arg(&lib_dir)
-        .arg("-llzma_sys")
         .arg("-o")
         .arg(&test_bin)
         .arg(&c_file)
+        .arg(&lib_static)
         .env("LD_LIBRARY_PATH", &lib_dir)
         .output()
         .map_err(|e| format!("Failed to run gcc: {}", e))?;

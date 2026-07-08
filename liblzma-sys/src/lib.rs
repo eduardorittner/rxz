@@ -446,6 +446,12 @@ pub extern "C" fn lzma_raw_decoder_memusage(filters: *const lzma_filter) -> u64 
 // ============================================================================
 
 #[unsafe(no_mangle)]
+pub extern "C" fn lzma_vli_size(vli: lzma_vli) -> size_t {
+    // STUB: Phase 0 implementation
+    0
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn lzma_vli_decode(
     vli: *mut lzma_vli,
     vli_pos: *mut size_t,
