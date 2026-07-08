@@ -157,6 +157,7 @@ pub struct lzma_options_delta {
 pub struct lzma_stream_flags {
     pub version: u32,
     pub check: lzma_check,
+    pub backward_size: lzma_vli,
 }
 
 /// Block options
@@ -799,52 +800,272 @@ pub extern "C" fn lzma_vli_crc64(vli: lzma_vli) -> u64 {
 }
 
 // ============================================================================
-// Stream Flags Functions (Stub)
+// Stream Flags Functions (Implemented - Phase 3)
 // ============================================================================
 
+/// Stream header size constant
+pub const LZMA_STREAM_HEADER_SIZE: size_t = 12;
+
+/// Minimum backward size
+pub const LZMA_BACKWARD_SIZE_MIN: lzma_vli = 4;
+
+/// Maximum backward size (4 GiB)
+pub const LZMA_BACKWARD_SIZE_MAX: lzma_vli = 4 * 1024 * 1024 * 1024;
+
+/// Encode stream header
+///
+/// # Arguments
+/// * `options` - Pointer to stream flags structure
+/// * `out` - Output buffer (must be at least LZMA_STREAM_HEADER_SIZE bytes)
+///
+/// # Returns
+/// * `LZMA_OK` - Success
+/// * `LZMA_OPTIONS_ERROR` - Invalid version
+/// * `LZMA_PROG_ERROR` - Invalid check type or null pointer
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_stream_header_encode(
     options: *const lzma_stream_flags,
     out: *mut u8,
 ) -> lzma_ret {
-    // STUB: Phase 3 implementation
-    lzma_ret::LZMA_PROG_ERROR
+    if options.is_null() || out.is_null() {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    let flags = unsafe { &*options };
+    let mut buffer = [0u8; LZMA_STREAM_HEADER_SIZE];
+
+    // Convert to core StreamFlags
+    let core_check = match flags.check {
+        lzma_check::LZMA_CHECK_NONE => liblzma_core::check::CheckType::None,
+        lzma_check::LZMA_CHECK_CRC32 => liblzma_core::check::CheckType::Crc32,
+        lzma_check::LZMA_CHECK_CRC64 => liblzma_core::check::CheckType::Crc64,
+        lzma_check::LZMA_CHECK_SHA256 => liblzma_core::check::CheckType::Sha256,
+        _ => return lzma_ret::LZMA_PROG_ERROR,
+    };
+
+    let core_flags = liblzma_core::stream::StreamFlags {
+        version: flags.version,
+        check: core_check,
+        backward_size: flags.backward_size,
+    };
+
+    match liblzma_core::stream::stream_header_encode(&core_flags, &mut buffer) {
+        liblzma_core::stream::StreamResult::Ok => {
+            unsafe { ptr::copy_nonoverlapping(buffer.as_ptr(), out, LZMA_STREAM_HEADER_SIZE) };
+            lzma_ret::LZMA_OK
+        }
+        liblzma_core::stream::StreamResult::OptionsError => lzma_ret::LZMA_OPTIONS_ERROR,
+        liblzma_core::stream::StreamResult::ProgError => lzma_ret::LZMA_PROG_ERROR,
+        _ => lzma_ret::LZMA_PROG_ERROR,
+    }
 }
 
+/// Encode stream footer
+///
+/// # Arguments
+/// * `options` - Pointer to stream flags structure (must have valid backward_size)
+/// * `out` - Output buffer (must be at least LZMA_STREAM_HEADER_SIZE bytes)
+///
+/// # Returns
+/// * `LZMA_OK` - Success
+/// * `LZMA_OPTIONS_ERROR` - Invalid version
+/// * `LZMA_PROG_ERROR` - Invalid check type, backward size, or null pointer
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_stream_footer_encode(
     options: *const lzma_stream_flags,
     out: *mut u8,
 ) -> lzma_ret {
-    // STUB: Phase 3 implementation
-    lzma_ret::LZMA_PROG_ERROR
+    if options.is_null() || out.is_null() {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    let flags = unsafe { &*options };
+    let mut buffer = [0u8; LZMA_STREAM_HEADER_SIZE];
+
+    // Convert to core StreamFlags
+    let core_check = match flags.check {
+        lzma_check::LZMA_CHECK_NONE => liblzma_core::check::CheckType::None,
+        lzma_check::LZMA_CHECK_CRC32 => liblzma_core::check::CheckType::Crc32,
+        lzma_check::LZMA_CHECK_CRC64 => liblzma_core::check::CheckType::Crc64,
+        lzma_check::LZMA_CHECK_SHA256 => liblzma_core::check::CheckType::Sha256,
+        _ => return lzma_ret::LZMA_PROG_ERROR,
+    };
+
+    let core_flags = liblzma_core::stream::StreamFlags {
+        version: flags.version,
+        check: core_check,
+        backward_size: flags.backward_size,
+    };
+
+    match liblzma_core::stream::stream_footer_encode(&core_flags, &mut buffer) {
+        liblzma_core::stream::StreamResult::Ok => {
+            unsafe { ptr::copy_nonoverlapping(buffer.as_ptr(), out, LZMA_STREAM_HEADER_SIZE) };
+            lzma_ret::LZMA_OK
+        }
+        liblzma_core::stream::StreamResult::OptionsError => lzma_ret::LZMA_OPTIONS_ERROR,
+        liblzma_core::stream::StreamResult::ProgError => lzma_ret::LZMA_PROG_ERROR,
+        _ => lzma_ret::LZMA_PROG_ERROR,
+    }
 }
 
+/// Decode stream header
+///
+/// # Arguments
+/// * `options` - Pointer to store decoded stream flags
+/// * `input` - Input buffer containing header
+///
+/// # Returns
+/// * `LZMA_OK` - Success
+/// * `LZMA_FORMAT_ERROR` - Invalid magic bytes
+/// * `LZMA_OPTIONS_ERROR` - Invalid reserved bits or check type
+/// * `LZMA_DATA_ERROR` - CRC32 mismatch
+/// * `LZMA_PROG_ERROR` - Null pointer
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_stream_header_decode(
     options: *mut lzma_stream_flags,
     input: *const u8,
 ) -> lzma_ret {
-    // STUB: Phase 3 implementation
-    lzma_ret::LZMA_PROG_ERROR
+    if options.is_null() || input.is_null() {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    let slice = unsafe { std::slice::from_raw_parts(input, LZMA_STREAM_HEADER_SIZE) };
+
+    match liblzma_core::stream::stream_header_decode(slice) {
+        Ok(core_flags) => {
+            let check = match core_flags.check {
+                liblzma_core::check::CheckType::None => lzma_check::LZMA_CHECK_NONE,
+                liblzma_core::check::CheckType::Crc32 => lzma_check::LZMA_CHECK_CRC32,
+                liblzma_core::check::CheckType::Crc64 => lzma_check::LZMA_CHECK_CRC64,
+                liblzma_core::check::CheckType::Sha256 => lzma_check::LZMA_CHECK_SHA256,
+            };
+
+            unsafe {
+                *options = lzma_stream_flags {
+                    version: core_flags.version,
+                    check,
+                    backward_size: core_flags.backward_size,
+                };
+            }
+            lzma_ret::LZMA_OK
+        }
+        Err(liblzma_core::stream::StreamResult::FormatError) => lzma_ret::LZMA_FORMAT_ERROR,
+        Err(liblzma_core::stream::StreamResult::OptionsError) => lzma_ret::LZMA_OPTIONS_ERROR,
+        Err(liblzma_core::stream::StreamResult::DataError) => lzma_ret::LZMA_DATA_ERROR,
+        Err(liblzma_core::stream::StreamResult::BufError) => lzma_ret::LZMA_PROG_ERROR,
+        Err(_) => lzma_ret::LZMA_PROG_ERROR,
+    }
 }
 
+/// Decode stream footer
+///
+/// # Arguments
+/// * `options` - Pointer to store decoded stream flags
+/// * `input` - Input buffer containing footer
+///
+/// # Returns
+/// * `LZMA_OK` - Success
+/// * `LZMA_FORMAT_ERROR` - Invalid magic bytes
+/// * `LZMA_OPTIONS_ERROR` - Invalid reserved bits or check type
+/// * `LZMA_DATA_ERROR` - CRC32 mismatch
+/// * `LZMA_PROG_ERROR` - Invalid backward size or null pointer
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_stream_footer_decode(
     options: *mut lzma_stream_flags,
     input: *const u8,
 ) -> lzma_ret {
-    // STUB: Phase 3 implementation
-    lzma_ret::LZMA_PROG_ERROR
+    if options.is_null() || input.is_null() {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    let slice = unsafe { std::slice::from_raw_parts(input, LZMA_STREAM_HEADER_SIZE) };
+
+    match liblzma_core::stream::stream_footer_decode(slice) {
+        Ok(core_flags) => {
+            let check = match core_flags.check {
+                liblzma_core::check::CheckType::None => lzma_check::LZMA_CHECK_NONE,
+                liblzma_core::check::CheckType::Crc32 => lzma_check::LZMA_CHECK_CRC32,
+                liblzma_core::check::CheckType::Crc64 => lzma_check::LZMA_CHECK_CRC64,
+                liblzma_core::check::CheckType::Sha256 => lzma_check::LZMA_CHECK_SHA256,
+            };
+
+            unsafe {
+                *options = lzma_stream_flags {
+                    version: core_flags.version,
+                    check,
+                    backward_size: core_flags.backward_size,
+                };
+            }
+            lzma_ret::LZMA_OK
+        }
+        Err(liblzma_core::stream::StreamResult::FormatError) => lzma_ret::LZMA_FORMAT_ERROR,
+        Err(liblzma_core::stream::StreamResult::OptionsError) => lzma_ret::LZMA_OPTIONS_ERROR,
+        Err(liblzma_core::stream::StreamResult::DataError) => lzma_ret::LZMA_DATA_ERROR,
+        Err(liblzma_core::stream::StreamResult::ProgError) => lzma_ret::LZMA_PROG_ERROR,
+        Err(liblzma_core::stream::StreamResult::BufError) => lzma_ret::LZMA_PROG_ERROR,
+        Err(_) => lzma_ret::LZMA_PROG_ERROR,
+    }
 }
 
+/// Compare two stream flags structures
+///
+/// # Arguments
+/// * `a` - First stream flags
+/// * `b` - Second stream flags
+///
+/// # Returns
+/// * `LZMA_OK` - Flags are equal
+/// * `LZMA_OPTIONS_ERROR` - Version mismatch or invalid versions
+/// * `LZMA_PROG_ERROR` - Invalid check type or backward size
+/// * `LZMA_DATA_ERROR` - Check type or backward size mismatch
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_stream_flags_compare(
     a: *const lzma_stream_flags,
     b: *const lzma_stream_flags,
 ) -> lzma_ret {
-    // STUB: Phase 3 implementation
-    lzma_ret::LZMA_PROG_ERROR
+    if a.is_null() || b.is_null() {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    let flags_a = unsafe { &*a };
+    let flags_b = unsafe { &*b };
+
+    // Convert to core StreamFlags
+    let core_check_a = match flags_a.check {
+        lzma_check::LZMA_CHECK_NONE => liblzma_core::check::CheckType::None,
+        lzma_check::LZMA_CHECK_CRC32 => liblzma_core::check::CheckType::Crc32,
+        lzma_check::LZMA_CHECK_CRC64 => liblzma_core::check::CheckType::Crc64,
+        lzma_check::LZMA_CHECK_SHA256 => liblzma_core::check::CheckType::Sha256,
+        _ => return lzma_ret::LZMA_PROG_ERROR,
+    };
+
+    let core_check_b = match flags_b.check {
+        lzma_check::LZMA_CHECK_NONE => liblzma_core::check::CheckType::None,
+        lzma_check::LZMA_CHECK_CRC32 => liblzma_core::check::CheckType::Crc32,
+        lzma_check::LZMA_CHECK_CRC64 => liblzma_core::check::CheckType::Crc64,
+        lzma_check::LZMA_CHECK_SHA256 => liblzma_core::check::CheckType::Sha256,
+        _ => return lzma_ret::LZMA_PROG_ERROR,
+    };
+
+    let core_a = liblzma_core::stream::StreamFlags {
+        version: flags_a.version,
+        check: core_check_a,
+        backward_size: flags_a.backward_size,
+    };
+
+    let core_b = liblzma_core::stream::StreamFlags {
+        version: flags_b.version,
+        check: core_check_b,
+        backward_size: flags_b.backward_size,
+    };
+
+    match liblzma_core::stream::stream_flags_compare(&core_a, &core_b) {
+        liblzma_core::stream::StreamResult::Ok => lzma_ret::LZMA_OK,
+        liblzma_core::stream::StreamResult::OptionsError => lzma_ret::LZMA_OPTIONS_ERROR,
+        liblzma_core::stream::StreamResult::ProgError => lzma_ret::LZMA_PROG_ERROR,
+        liblzma_core::stream::StreamResult::DataError => lzma_ret::LZMA_DATA_ERROR,
+        _ => lzma_ret::LZMA_PROG_ERROR,
+    }
 }
 
 // ============================================================================
