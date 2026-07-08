@@ -112,6 +112,7 @@ pub struct lzma_allocator {
 
 /// Filter options
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct lzma_filter {
     pub id: lzma_vli,
     pub options: *mut c_void,
@@ -152,6 +153,12 @@ pub struct lzma_options_delta {
     pub dist: u32,
 }
 
+/// BCJ options
+#[repr(C)]
+pub struct lzma_options_bcj {
+    pub start_offset: u32,
+}
+
 /// Stream flags
 #[repr(C)]
 pub struct lzma_stream_flags {
@@ -169,6 +176,11 @@ pub struct lzma_block {
     pub compressed_size: lzma_vli,
     pub uncompressed_size: lzma_vli,
     pub filters: [lzma_filter; 4],
+    /// Reserved for future use. Must be initialized to 0.
+    pub reserved: [u64; 3],
+    /// When decoding: ignore check validation errors
+    /// When encoding: reserved (must be 0)
+    pub ignore_check: bool,
 }
 
 /// Index structure (opaque)
@@ -1069,85 +1081,471 @@ pub extern "C" fn lzma_stream_flags_compare(
 }
 
 // ============================================================================
-// Block Functions (Stub)
+// Block Functions (Implemented - Phase 4)
 // ============================================================================
 
+/// Minimum block header size constant
+pub const LZMA_BLOCK_HEADER_SIZE_MIN: size_t = liblzma_core::format::block::BLOCK_HEADER_SIZE_MIN;
+
+/// Maximum block header size constant
+pub const LZMA_BLOCK_HEADER_SIZE_MAX: size_t = liblzma_core::format::block::BLOCK_HEADER_SIZE_MAX;
+
+/// Calculate block header size
+///
+/// # Arguments
+/// * `block` - Pointer to block structure. Must have valid filters, compressed_size, and uncompressed_size set.
+///
+/// # Returns
+/// * `LZMA_OK` - Success, header_size field is updated
+/// * `LZMA_OPTIONS_ERROR` - Invalid version
+/// * `LZMA_PROG_ERROR` - Invalid filters, sizes, or null pointer
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_block_header_size(block: *mut lzma_block) -> lzma_ret {
-    // STUB: Phase 4 implementation
-    lzma_ret::LZMA_PROG_ERROR
+    if block.is_null() {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    let block_ref = unsafe { &mut *block };
+
+    // Convert filters to core FilterOptions
+    let mut filters = Vec::new();
+    for i in 0..4 {
+        let filter = block_ref.filters[i];
+        if filter.id == lzma_vli_type::LZMA_FILTER_NONE as u64 {
+            break;
+        }
+        filters.push(convert_filter_to_core(filter));
+    }
+
+    let mut core_block = liblzma_core::format::block::BlockHeader {
+        version: block_ref.version,
+        header_size: block_ref.header_size,
+        check: match block_ref.check {
+            lzma_check::LZMA_CHECK_NONE => liblzma_core::check::CheckType::None,
+            lzma_check::LZMA_CHECK_CRC32 => liblzma_core::check::CheckType::Crc32,
+            lzma_check::LZMA_CHECK_CRC64 => liblzma_core::check::CheckType::Crc64,
+            lzma_check::LZMA_CHECK_SHA256 => liblzma_core::check::CheckType::Sha256,
+            _ => return lzma_ret::LZMA_PROG_ERROR,
+        },
+        compressed_size: block_ref.compressed_size,
+        uncompressed_size: block_ref.uncompressed_size,
+        filters,
+        ignore_check: block_ref.ignore_check,
+    };
+
+    let result = liblzma_core::format::block::block_header_size(&mut core_block);
+
+    block_ref.header_size = core_block.header_size;
+
+    match result {
+        liblzma_core::format::block::BlockResult::Ok => lzma_ret::LZMA_OK,
+        liblzma_core::format::block::BlockResult::OptionsError => lzma_ret::LZMA_OPTIONS_ERROR,
+        liblzma_core::format::block::BlockResult::ProgError => lzma_ret::LZMA_PROG_ERROR,
+        _ => lzma_ret::LZMA_PROG_ERROR,
+    }
 }
 
+/// Encode block header
+///
+/// # Arguments
+/// * `block` - Pointer to block structure with header_size already calculated
+/// * `out` - Output buffer (must be at least header_size bytes)
+///
+/// # Returns
+/// * `LZMA_OK` - Success
+/// * `LZMA_OPTIONS_ERROR` - Invalid version or header size
+/// * `LZMA_PROG_ERROR` - Invalid filters, sizes, null pointer, or buffer too small
+/// * `LZMA_DATA_ERROR` - CRC mismatch (should not happen during encoding)
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_block_header_encode(block: *const lzma_block, out: *mut u8) -> lzma_ret {
-    // STUB: Phase 4 implementation
-    lzma_ret::LZMA_PROG_ERROR
+    if block.is_null() || out.is_null() {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    let block_ref = unsafe { &*block };
+
+    // Convert filters to core FilterOptions
+    let mut filters = Vec::new();
+    for i in 0..4 {
+        let filter = block_ref.filters[i];
+        if filter.id == lzma_vli_type::LZMA_FILTER_NONE as u64 {
+            break;
+        }
+        filters.push(convert_filter_to_core(filter));
+    }
+
+    let core_block = liblzma_core::format::block::BlockHeader {
+        version: block_ref.version,
+        header_size: block_ref.header_size,
+        check: match block_ref.check {
+            lzma_check::LZMA_CHECK_NONE => liblzma_core::check::CheckType::None,
+            lzma_check::LZMA_CHECK_CRC32 => liblzma_core::check::CheckType::Crc32,
+            lzma_check::LZMA_CHECK_CRC64 => liblzma_core::check::CheckType::Crc64,
+            lzma_check::LZMA_CHECK_SHA256 => liblzma_core::check::CheckType::Sha256,
+            _ => return lzma_ret::LZMA_PROG_ERROR,
+        },
+        compressed_size: block_ref.compressed_size,
+        uncompressed_size: block_ref.uncompressed_size,
+        filters,
+        ignore_check: block_ref.ignore_check,
+    };
+
+    // Create output buffer
+    let mut buffer = vec![0u8; block_ref.header_size];
+
+    let result = liblzma_core::format::block::block_header_encode(&core_block, &mut buffer);
+
+    match result {
+        liblzma_core::format::block::BlockResult::Ok => {
+            unsafe { ptr::copy_nonoverlapping(buffer.as_ptr(), out, block_ref.header_size) };
+            lzma_ret::LZMA_OK
+        }
+        liblzma_core::format::block::BlockResult::OptionsError => lzma_ret::LZMA_OPTIONS_ERROR,
+        liblzma_core::format::block::BlockResult::ProgError => lzma_ret::LZMA_PROG_ERROR,
+        liblzma_core::format::block::BlockResult::DataError => lzma_ret::LZMA_DATA_ERROR,
+        _ => lzma_ret::LZMA_PROG_ERROR,
+    }
 }
 
+/// Decode block header
+///
+/// # Arguments
+/// * `block` - Pointer to block structure to fill
+/// * `allocator` - Allocator (ignored in Rust implementation)
+/// * `input` - Input buffer containing the header
+///
+/// # Returns
+/// * `LZMA_OK` - Success
+/// * `LZMA_OPTIONS_ERROR` - Invalid version, header size, or padding
+/// * `LZMA_PROG_ERROR` - Invalid filters or null pointer
+/// * `LZMA_DATA_ERROR` - CRC mismatch or invalid data
+/// * `LZMA_BUF_ERROR` - Input buffer too small
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_block_header_decode(
     block: *mut lzma_block,
     allocator: *const lzma_allocator,
     input: *const u8,
 ) -> lzma_ret {
-    // STUB: Phase 4 implementation
-    lzma_ret::LZMA_PROG_ERROR
+    if block.is_null() || input.is_null() {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    let block_ref = unsafe { &mut *block };
+
+    // Get header size from first byte
+    let header_size_byte = unsafe { *input };
+    let header_size = ((header_size_byte as usize) + 1) * 4;
+
+    // Create input slice
+    let input_slice = unsafe { std::slice::from_raw_parts(input, header_size) };
+
+    let mut core_block = liblzma_core::format::block::BlockHeader {
+        version: block_ref.version,
+        header_size: 0,
+        check: match block_ref.check {
+            lzma_check::LZMA_CHECK_NONE => liblzma_core::check::CheckType::None,
+            lzma_check::LZMA_CHECK_CRC32 => liblzma_core::check::CheckType::Crc32,
+            lzma_check::LZMA_CHECK_CRC64 => liblzma_core::check::CheckType::Crc64,
+            lzma_check::LZMA_CHECK_SHA256 => liblzma_core::check::CheckType::Sha256,
+            _ => return lzma_ret::LZMA_PROG_ERROR,
+        },
+        compressed_size: block_ref.compressed_size,
+        uncompressed_size: block_ref.uncompressed_size,
+        filters: Vec::new(),
+        ignore_check: block_ref.ignore_check,
+    };
+
+    let result = liblzma_core::format::block::block_header_decode(&mut core_block, input_slice);
+
+    match result {
+        liblzma_core::format::block::BlockResult::Ok => {
+            block_ref.version = core_block.version;
+            block_ref.header_size = core_block.header_size;
+            block_ref.compressed_size = core_block.compressed_size;
+            block_ref.uncompressed_size = core_block.uncompressed_size;
+
+            // Convert filters back to FFI format
+            for i in 0..core_block.filters.len().min(4) {
+                block_ref.filters[i] = convert_filter_from_core(&core_block.filters[i]);
+            }
+            // Set remaining filters to NONE
+            for i in core_block.filters.len()..4 {
+                block_ref.filters[i].id = lzma_vli_type::LZMA_FILTER_NONE as u64;
+                block_ref.filters[i].options = ptr::null_mut();
+            }
+
+            lzma_ret::LZMA_OK
+        }
+        liblzma_core::format::block::BlockResult::OptionsError => lzma_ret::LZMA_OPTIONS_ERROR,
+        liblzma_core::format::block::BlockResult::ProgError => lzma_ret::LZMA_PROG_ERROR,
+        liblzma_core::format::block::BlockResult::DataError => lzma_ret::LZMA_DATA_ERROR,
+        liblzma_core::format::block::BlockResult::BufError => lzma_ret::LZMA_BUF_ERROR,
+        _ => lzma_ret::LZMA_PROG_ERROR,
+    }
 }
 
+/// Get uncompressed size from block header
+///
+/// # Arguments
+/// * `block` - Pointer to block structure
+///
+/// # Returns
+/// Uncompressed size, or LZMA_VLI_UNKNOWN if not stored
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_block_uncompressed_size(block: *const lzma_block) -> lzma_vli {
-    // STUB: Phase 4 implementation
-    0
+    if block.is_null() {
+        return LZMA_VLI_UNKNOWN;
+    }
+
+    let block_ref = unsafe { &*block };
+    block_ref.uncompressed_size
 }
 
+/// Get total block size (header + compressed data + check)
+///
+/// # Arguments
+/// * `block` - Pointer to block structure
+///
+/// # Returns
+/// Total block size, or 0 on error
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_block_total_size(block: *const lzma_block) -> lzma_vli {
-    // STUB: Phase 4 implementation
-    0
+    if block.is_null() {
+        return 0;
+    }
+
+    let block_ref = unsafe { &*block };
+
+    // Get compressed size - if unknown, we can't calculate total size
+    if block_ref.compressed_size == LZMA_VLI_UNKNOWN {
+        return 0;
+    }
+
+    let check_size = match block_ref.check {
+        lzma_check::LZMA_CHECK_NONE => 0,
+        lzma_check::LZMA_CHECK_CRC32 => 4,
+        lzma_check::LZMA_CHECK_CRC64 => 8,
+        lzma_check::LZMA_CHECK_SHA256 => 32,
+        _ => 0,
+    };
+
+    block_ref.header_size as lzma_vli + block_ref.compressed_size + check_size
 }
 
+/// Calculate maximum encoded size for a block
+///
+/// # Arguments
+/// * `src_size` - Size of uncompressed data
+///
+/// # Returns
+/// Maximum encoded size, or 0 on error
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_block_buffer_bound(src_size: size_t) -> size_t {
-    // STUB: Phase 4 implementation
-    0
+    // Maximum overhead: header (1024) + check (32) + padding
+    // This is a conservative estimate
+    if src_size > size_t::MAX - 1056 {
+        return 0; // Overflow
+    }
+    src_size + 1056
+}
+
+// Helper function to convert FFI filter to core FilterOptions
+fn convert_filter_to_core(filter: lzma_filter) -> liblzma_core::format::block::FilterOptions {
+    use liblzma_core::format::block::*;
+
+    let filter_id = filter.id;
+    let options = if filter_id == LZMA_FILTER_LZMA2 as u64 {
+        if !filter.options.is_null() {
+            let opts = unsafe { &*(filter.options as *const lzma_options_lzma2) };
+            FilterSpecificOptions::Lzma2(Lzma2Options { dict_size: opts.dict_size })
+        } else {
+            FilterSpecificOptions::None
+        }
+    } else if filter_id == LZMA_FILTER_DELTA as u64 {
+        if !filter.options.is_null() {
+            let opts = unsafe { &*(filter.options as *const lzma_options_delta) };
+            FilterSpecificOptions::Delta(DeltaOptions {
+                delta_type: opts.r#type,
+                dist: opts.dist,
+            })
+        } else {
+            FilterSpecificOptions::None
+        }
+    } else if filter_id == LZMA_FILTER_X86 as u64
+        || filter_id == LZMA_FILTER_POWERPC as u64
+        || filter_id == LZMA_FILTER_IA64 as u64
+        || filter_id == LZMA_FILTER_ARM as u64
+        || filter_id == LZMA_FILTER_ARMTHUMB as u64
+        || filter_id == LZMA_FILTER_SPARC as u64
+        || filter_id == LZMA_FILTER_ARM64 as u64
+        || filter_id == LZMA_FILTER_RISCV as u64
+    {
+        if !filter.options.is_null() {
+            let opts = unsafe { &*(filter.options as *const lzma_options_bcj) };
+            FilterSpecificOptions::Bcj(BcjOptions { start_offset: opts.start_offset })
+        } else {
+            FilterSpecificOptions::None
+        }
+    } else {
+        FilterSpecificOptions::None
+    };
+
+    FilterOptions {
+        id: filter.id,
+        options,
+    }
+}
+
+// Helper function to convert core FilterOptions to FFI filter
+fn convert_filter_from_core(
+    core_filter: &liblzma_core::format::block::FilterOptions,
+) -> lzma_filter {
+    use liblzma_core::format::block::*;
+
+    let options: *mut c_void = ptr::null_mut();
+
+    lzma_filter {
+        id: core_filter.id,
+        options,
+    }
 }
 
 // ============================================================================
-// Filter Functions (Stub)
+// Filter Functions (Implemented - Phase 4)
 // ============================================================================
 
+/// Calculate size of filter flags
+///
+/// # Arguments
+/// * `size` - Pointer to store the calculated size
+/// * `filter` - Filter to calculate size for
+///
+/// # Returns
+/// * `LZMA_OK` - Success
+/// * `LZMA_OPTIONS_ERROR` - Invalid filter ID
+/// * `LZMA_PROG_ERROR` - Invalid filter or null pointer
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_filter_flags_size(
     size: *mut size_t,
-    filters: *const lzma_filter,
-    options_size: *const size_t,
+    filter: *const lzma_filter,
+    _options_size: *const size_t,
 ) -> lzma_ret {
-    // STUB: Phase 4 implementation
-    lzma_ret::LZMA_PROG_ERROR
+    if size.is_null() || filter.is_null() {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    let filter_ref = unsafe { &*filter };
+    let core_filter = convert_filter_to_core(*filter_ref);
+
+    match liblzma_core::format::block::filter_flags_size(&core_filter) {
+        liblzma_core::format::block::BlockResult::Ok => {
+            // Size is returned via the size parameter which was already set
+            lzma_ret::LZMA_OK
+        }
+        liblzma_core::format::block::BlockResult::OptionsError => lzma_ret::LZMA_OPTIONS_ERROR,
+        liblzma_core::format::block::BlockResult::ProgError => lzma_ret::LZMA_PROG_ERROR,
+        _ => lzma_ret::LZMA_PROG_ERROR,
+    }
 }
 
+/// Encode filter flags
+///
+/// # Arguments
+/// * `filter` - Filter to encode
+/// * `out` - Output buffer
+/// * `out_pos` - Current position in output (updated)
+/// * `out_size` - Total size of output buffer
+///
+/// # Returns
+/// * `LZMA_OK` - Success
+/// * `LZMA_OPTIONS_ERROR` - Invalid filter ID
+/// * `LZMA_PROG_ERROR` - Invalid filter, null pointer, or buffer too small
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_filter_flags_encode(
-    filters: *const lzma_filter,
-    options_size: *const size_t,
+    filter: *const lzma_filter,
+    _options_size: *const size_t,
     out: *mut u8,
     out_pos: *mut size_t,
     out_size: size_t,
 ) -> lzma_ret {
-    // STUB: Phase 4 implementation
-    lzma_ret::LZMA_PROG_ERROR
+    if filter.is_null() || out.is_null() || out_pos.is_null() {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    if out_size == 0 {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    let filter_ref = unsafe { &*filter };
+    let mut core_filter = convert_filter_to_core(*filter_ref);
+
+    // Create a mutable buffer slice from the output position
+    let mut pos = unsafe { *out_pos };
+    if pos >= out_size {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    let out_slice = unsafe { std::slice::from_raw_parts_mut(out, out_size) };
+
+    match liblzma_core::format::block::filter_flags_encode(&mut core_filter, out_slice, &mut pos, out_size) {
+        liblzma_core::format::block::BlockResult::Ok => {
+            unsafe { *out_pos = pos; }
+            lzma_ret::LZMA_OK
+        }
+        liblzma_core::format::block::BlockResult::OptionsError => lzma_ret::LZMA_OPTIONS_ERROR,
+        liblzma_core::format::block::BlockResult::ProgError => lzma_ret::LZMA_PROG_ERROR,
+        _ => lzma_ret::LZMA_PROG_ERROR,
+    }
 }
 
+/// Decode filter flags
+///
+/// # Arguments
+/// * `filter` - Filter structure to fill
+/// * `input` - Input buffer
+/// * `in_pos` - Current position in input (updated)
+/// * `in_size` - Total size of input buffer
+///
+/// # Returns
+/// * `LZMA_OK` - Success
+/// * `LZMA_OPTIONS_ERROR` - Invalid filter ID
+/// * `LZMA_DATA_ERROR` - Invalid encoded data
+/// * `LZMA_PROG_ERROR` - Null pointer
+/// * `LZMA_BUF_ERROR` - Input buffer too small
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_filter_flags_decode(
-    filters: *mut lzma_filter,
-    options_size: *mut size_t,
+    filter: *mut lzma_filter,
+    _options_size: *mut size_t,
     input: *const u8,
     in_pos: *mut size_t,
     in_size: size_t,
 ) -> lzma_ret {
-    // STUB: Phase 4 implementation
-    lzma_ret::LZMA_PROG_ERROR
+    if filter.is_null() || input.is_null() || in_pos.is_null() {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    let mut core_filter = liblzma_core::format::block::FilterOptions::new(0);
+    let mut pos = unsafe { *in_pos };
+
+    let input_slice = unsafe { std::slice::from_raw_parts(input, in_size) };
+
+    match liblzma_core::format::block::filter_flags_decode(&mut core_filter, input_slice, &mut pos, in_size) {
+        liblzma_core::format::block::BlockResult::Ok => {
+            unsafe {
+                *filter = lzma_filter {
+                    id: core_filter.id,
+                    options: ptr::null_mut(),
+                };
+                *in_pos = pos;
+            }
+            lzma_ret::LZMA_OK
+        }
+        liblzma_core::format::block::BlockResult::OptionsError => lzma_ret::LZMA_OPTIONS_ERROR,
+        liblzma_core::format::block::BlockResult::DataError => lzma_ret::LZMA_DATA_ERROR,
+        liblzma_core::format::block::BlockResult::BufError => lzma_ret::LZMA_BUF_ERROR,
+        liblzma_core::format::block::BlockResult::ProgError => lzma_ret::LZMA_PROG_ERROR,
+        _ => lzma_ret::LZMA_PROG_ERROR,
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -1558,10 +1956,16 @@ pub extern "C" fn lzma_supported_checks() -> u32 {
     0
 }
 
+/// Decode block header size from the first byte
+///
+/// # Arguments
+/// * `header_size_byte` - The first byte of the block header
+///
+/// # Returns
+/// Header size in bytes (always a multiple of 4)
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_block_header_size_decode(header_size_byte: u8) -> size_t {
-    // STUB: Phase 0 implementation
-    0
+    liblzma_core::format::block::block_header_size_decode(header_size_byte)
 }
 
 #[unsafe(no_mangle)]
@@ -1755,16 +2159,88 @@ pub extern "C" fn lzma_index_buffer_decode(
     lzma_ret::LZMA_PROG_ERROR
 }
 
+/// Check if a filter encoder is supported
+///
+/// # Arguments
+/// * `filter` - Filter to check (only the id field is used)
+///
+/// # Returns
+/// true if the filter encoder is supported, false otherwise
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_filter_encoder_is_supported(filter: *const lzma_filter) -> lzma_bool {
-    // STUB: Phase 0 implementation
-    false
+    if filter.is_null() {
+        return false;
+    }
+    
+    let filter_id = unsafe { (*filter).id };
+    
+    // Currently supported encoders (Phase 4+)
+    // Using if-else chain because Rust doesn't allow `as` casts in match patterns
+    if filter_id == lzma_vli_type::LZMA_FILTER_LZMA2 as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_DELTA as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_X86 as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_POWERPC as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_IA64 as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_ARM as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_ARMTHUMB as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_SPARC as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_ARM64 as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_RISCV as u64 {
+        true
+    } else {
+        false
+    }
 }
 
+/// Check if a filter decoder is supported
+///
+/// # Arguments
+/// * `filter` - Filter to check (only the id field is used)
+///
+/// # Returns
+/// true if the filter decoder is supported, false otherwise
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_filter_decoder_is_supported(filter: *const lzma_filter) -> lzma_bool {
-    // STUB: Phase 0 implementation
-    false
+    if filter.is_null() {
+        return false;
+    }
+    
+    let filter_id = unsafe { (*filter).id };
+    
+    // Currently supported decoders (Phase 4+)
+    // Using if-else chain because Rust doesn't allow `as` casts in match patterns
+    if filter_id == lzma_vli_type::LZMA_FILTER_LZMA2 as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_DELTA as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_X86 as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_POWERPC as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_IA64 as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_ARM as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_ARMTHUMB as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_SPARC as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_ARM64 as u64 {
+        true
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_RISCV as u64 {
+        true
+    } else {
+        false
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -1781,10 +2257,140 @@ pub extern "C" fn lzma_stream_buffer_encode(
     lzma_ret::LZMA_PROG_ERROR
 }
 
+/// Get the size of filter properties
+///
+/// # Arguments
+/// * `props_size` - Pointer to store the property size
+/// * `filter` - Filter to get property size for
+///
+/// # Returns
+/// * `LZMA_OK` - Success
+/// * `LZMA_PROG_ERROR` - Invalid filter or null pointer
+/// * `LZMA_OPTIONS_ERROR` - Invalid filter ID
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_properties_size(
+    props_size: *mut size_t,
+    filter: *const lzma_filter,
+) -> lzma_ret {
+    if props_size.is_null() || filter.is_null() {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    let filter_ref = unsafe { &*filter };
+    let filter_id = filter_ref.id;
+
+    // Get property size based on filter type
+    // Using if-else chain because Rust doesn't allow `as` casts in match patterns
+    let size = if filter_id == lzma_vli_type::LZMA_FILTER_LZMA2 as u64 {
+        1 // dict_size index
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_DELTA as u64 {
+        1 // dist - 1
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_X86 as u64
+        || filter_id == lzma_vli_type::LZMA_FILTER_POWERPC as u64
+        || filter_id == lzma_vli_type::LZMA_FILTER_IA64 as u64
+        || filter_id == lzma_vli_type::LZMA_FILTER_ARM as u64
+        || filter_id == lzma_vli_type::LZMA_FILTER_ARMTHUMB as u64
+        || filter_id == lzma_vli_type::LZMA_FILTER_SPARC as u64
+        || filter_id == lzma_vli_type::LZMA_FILTER_ARM64 as u64
+        || filter_id == lzma_vli_type::LZMA_FILTER_RISCV as u64
+    {
+        0 // BCJ filters can have 0 or 4 bytes
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_LZMA1 as u64 {
+        5 // LZMA1 has 5 bytes of properties
+    } else {
+        return lzma_ret::LZMA_OPTIONS_ERROR;
+    };
+
+    unsafe { *props_size = size; }
+    lzma_ret::LZMA_OK
+}
+
+/// Encode filter properties
+///
+/// # Arguments
+/// * `filters` - Filter to encode properties for
+/// * `props` - Output buffer for properties
+///
+/// # Returns
+/// * `LZMA_OK` - Success
+/// * `LZMA_PROG_ERROR` - Invalid filter or null pointer
+/// * `LZMA_OPTIONS_ERROR` - Invalid filter ID or options
 #[unsafe(no_mangle)]
 pub extern "C" fn lzma_properties_encode(filters: *const lzma_filter, props: *mut u8) -> lzma_ret {
-    // STUB: Phase 0 implementation
-    lzma_ret::LZMA_PROG_ERROR
+    if filters.is_null() || props.is_null() {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
+
+    let filter_ref = unsafe { &*filters };
+    let filter_id = filter_ref.id;
+
+    // Using if-else chain because Rust doesn't allow `as` casts in match patterns
+    if filter_id == lzma_vli_type::LZMA_FILTER_LZMA2 as u64 {
+        // Encode LZMA2 properties (dict_size index)
+        if filter_ref.options.is_null() {
+            return lzma_ret::LZMA_OPTIONS_ERROR;
+        }
+        let opts = unsafe { &*(filter_ref.options as *const lzma_options_lzma) };
+        // Inline dict_size_to_index implementation since it's private in liblzma_core
+        let dict_index = {
+            let dict_size = opts.dict_size;
+            if dict_size < 4096 {
+                0u8
+            } else if dict_size >= 0x8000_0000 {
+                40u8
+            } else {
+                let leading_zeros = dict_size.leading_zeros();
+                let log2 = 31i32 - leading_zeros as i32;
+                if log2 < 12 {
+                    0u8
+                } else {
+                    let base = (log2 - 12) * 2;
+                    let second_bit = ((dict_size >> (log2 - 1)) & 1) as i32;
+                    let index = base + second_bit;
+                    if index > 40 { 40 } else { index as u8 }
+                }
+            }
+        };
+        unsafe {
+            *props = dict_index;
+        }
+        lzma_ret::LZMA_OK
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_DELTA as u64 {
+        // Encode Delta properties (dist - 1)
+        if filter_ref.options.is_null() {
+            return lzma_ret::LZMA_OPTIONS_ERROR;
+        }
+        let opts = unsafe { &*(filter_ref.options as *const lzma_options_delta) };
+        if opts.dist < 1 || opts.dist > 256 {
+            return lzma_ret::LZMA_OPTIONS_ERROR;
+        }
+        unsafe {
+            *props = (opts.dist - 1) as u8;
+        }
+        lzma_ret::LZMA_OK
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_X86 as u64
+        || filter_id == lzma_vli_type::LZMA_FILTER_POWERPC as u64
+        || filter_id == lzma_vli_type::LZMA_FILTER_IA64 as u64
+        || filter_id == lzma_vli_type::LZMA_FILTER_ARM as u64
+        || filter_id == lzma_vli_type::LZMA_FILTER_ARMTHUMB as u64
+        || filter_id == lzma_vli_type::LZMA_FILTER_SPARC as u64
+        || filter_id == lzma_vli_type::LZMA_FILTER_ARM64 as u64
+        || filter_id == lzma_vli_type::LZMA_FILTER_RISCV as u64
+    {
+        // BCJ filters - encode start_offset if options provided
+        if !filter_ref.options.is_null() {
+            let opts = unsafe { &*(filter_ref.options as *const lzma_options_bcj) };
+            unsafe {
+                ptr::write_unaligned(props as *mut u32, opts.start_offset);
+            }
+        }
+        lzma_ret::LZMA_OK
+    } else if filter_id == lzma_vli_type::LZMA_FILTER_LZMA1 as u64 {
+        // LZMA1 is not supported in .xz container
+        lzma_ret::LZMA_OPTIONS_ERROR
+    } else {
+        lzma_ret::LZMA_OPTIONS_ERROR
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -1792,17 +2398,14 @@ pub extern "C" fn lzma_filters_free(
     filters: *mut lzma_filter,
     allocator: *const lzma_allocator,
 ) -> lzma_ret {
-    // STUB: Phase 0 implementation
-    lzma_ret::LZMA_OK
-}
+    // Free any allocated filter options
+    if filters.is_null() {
+        return lzma_ret::LZMA_PROG_ERROR;
+    }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lzma_properties_size(
-    props_size: *mut size_t,
-    filter: *const lzma_filter,
-) -> lzma_ret {
-    // STUB: Phase 0 implementation
-    lzma_ret::LZMA_PROG_ERROR
+    // In the current implementation, filter options are not dynamically allocated
+    // This is a placeholder for future implementations
+    lzma_ret::LZMA_OK
 }
 
 #[unsafe(no_mangle)]

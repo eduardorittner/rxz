@@ -5,6 +5,7 @@
 
 // Core modules (to be implemented in future phases)
 pub mod format;
+pub use format::block;
 pub mod lzma2;
 pub mod lzma1;
 pub mod filters;
