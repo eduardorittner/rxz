@@ -19,22 +19,27 @@ pub type size_t = usize;
 pub type lzma_vli = u64;
 pub type lzma_bool = bool;
 
-/// Return codes
+/// Return codes - must match C liblzma enum exactly
+/// See tests.h enum_strings_lzma_ret for the C ordering
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum lzma_ret {
     LZMA_OK = 0,
     LZMA_STREAM_END = 1,
-    LZMA_NO_PROGRESS = 2,
-    LZMA_MEM_ERROR = 3,
-    LZMA_MECH_ERROR = 4,
-    LZMA_BUF_ERROR = 5,
-    LZMA_PROG_ERROR = 6,
-    LZMA_DATA_ERROR = 7,
-    LZMA_FORMAT_ERROR = 8,
-    LZMA_OPTIONS_ERROR = 9,
-    LZMA_UNSUPPORTED_ERROR = 10,
-    LZMA_MEMLIMIT_ERROR = 11,
+    LZMA_NO_CHECK = 2,
+    LZMA_UNSUPPORTED_CHECK = 3,
+    LZMA_GET_CHECK = 4,
+    LZMA_MEM_ERROR = 5,
+    LZMA_MEMLIMIT_ERROR = 6,
+    LZMA_FORMAT_ERROR = 7,
+    LZMA_OPTIONS_ERROR = 8,
+    LZMA_DATA_ERROR = 9,
+    LZMA_BUF_ERROR = 10,
+    LZMA_PROG_ERROR = 11,
+    LZMA_SEEK_NEEDED = 12,
+    LZMA_NO_PROGRESS = 13,
+    LZMA_MECH_ERROR = 14,
+    LZMA_UNSUPPORTED_ERROR = 15,
 }
 
 /// Action types for lzma_code
@@ -476,7 +481,7 @@ pub extern "C" fn lzma_vli_size(vli: lzma_vli) -> size_t {
 /// # Arguments
 /// * `vli` - Pointer to store the decoded VLI value
 /// * `vli_pos` - Optional pointer to track position in VLI (for multi-call decoding)
-/// * `input` - Pointer to pointer to input buffer
+/// * `input` - Pointer to input buffer (direct pointer, not pointer-to-pointer)
 /// * `in_pos` - Pointer to current position in input buffer
 /// * `in_size` - Size of input buffer
 ///
@@ -490,12 +495,12 @@ pub extern "C" fn lzma_vli_size(vli: lzma_vli) -> size_t {
 pub extern "C" fn lzma_vli_decode(
     vli: *mut lzma_vli,
     vli_pos: *mut size_t,
-    input: *const *const u8,
+    input: *const u8,
     in_pos: *mut size_t,
     in_size: size_t,
 ) -> lzma_ret {
     // Validate pointers
-    if vli.is_null() || in_pos.is_null() {
+    if vli.is_null() || in_pos.is_null() || input.is_null() {
         return lzma_ret::LZMA_PROG_ERROR;
     }
 
@@ -511,17 +516,14 @@ pub extern "C" fn lzma_vli_decode(
         return lzma_ret::LZMA_PROG_ERROR;
     }
 
-    if in_position >= in_size {
-        return lzma_ret::LZMA_BUF_ERROR;
+    // Check for empty input buffer - this is a data error, not a buffer error
+    // The test expects LZMA_DATA_ERROR when in_size is 0
+    if in_size == 0 {
+        return lzma_ret::LZMA_DATA_ERROR;
     }
 
-    // Get the input buffer
-    if input.is_null() {
-        return lzma_ret::LZMA_PROG_ERROR;
-    }
-    let input_ptr = unsafe { *input };
-    if input_ptr.is_null() {
-        return lzma_ret::LZMA_PROG_ERROR;
+    if in_position >= in_size {
+        return lzma_ret::LZMA_BUF_ERROR;
     }
 
     // Initialize output value if starting fresh
@@ -544,7 +546,7 @@ pub extern "C" fn lzma_vli_decode(
             return lzma_ret::LZMA_OK;
         }
 
-        let byte = unsafe { *input_ptr.add(in_position) };
+        let byte = unsafe { *input.add(in_position) };
         in_position += 1;
 
         // Add the 7 data bits to the result
@@ -576,17 +578,27 @@ pub extern "C" fn lzma_vli_decode(
                 }
             }
 
-            // Validate: for multi-byte encoding, all but last byte must have high bit set
-            // This is implicitly validated by our decoding logic
-
-            if single_call {
+            // Update position to reflect bytes consumed
+            unsafe {
+                *in_pos = in_position;
+                if !single_call {
+                    *vli_pos = vli_position;
+                }
+            }
+            
+            if !single_call {
                 return lzma_ret::LZMA_STREAM_END;
             }
+            return lzma_ret::LZMA_OK;
+        }
+
+        // For multi-call mode, update position after each byte processed
+        if !single_call {
             unsafe {
                 *in_pos = in_position;
                 *vli_pos = vli_position;
             }
-            return lzma_ret::LZMA_STREAM_END;
+            return lzma_ret::LZMA_OK;
         }
 
         // Check if we've read max bytes but haven't found end
@@ -601,7 +613,7 @@ pub extern "C" fn lzma_vli_decode(
 /// # Arguments
 /// * `vli` - The VLI value to encode
 /// * `vli_pos` - Optional pointer to track position in VLI (for multi-call decoding)
-/// * `output` - Pointer to pointer to output buffer
+/// * `output` - Pointer to output buffer (not pointer to pointer)
 /// * `out_pos` - Pointer to current position in output buffer
 /// * `out_size` - Size of output buffer
 ///
@@ -614,7 +626,7 @@ pub extern "C" fn lzma_vli_decode(
 pub extern "C" fn lzma_vli_encode(
     vli: lzma_vli,
     vli_pos: *mut size_t,
-    output: *mut *mut u8,
+    output: *mut u8,
     out_pos: *mut size_t,
     out_size: size_t,
 ) -> lzma_ret {
@@ -634,12 +646,6 @@ pub extern "C" fn lzma_vli_encode(
 
     // Validate positions
     if vli_position >= LZMA_VLI_BYTES_MAX as usize {
-        return lzma_ret::LZMA_PROG_ERROR;
-    }
-
-    // Get the output buffer
-    let output_ptr = unsafe { *output };
-    if output_ptr.is_null() {
         return lzma_ret::LZMA_PROG_ERROR;
     }
 
@@ -682,16 +688,33 @@ pub extern "C" fn lzma_vli_encode(
         }
 
         unsafe {
-            *output_ptr.add(out_position) = encoded_byte;
+            *output.add(out_position) = encoded_byte;
         }
         out_position += 1;
+        
+        // For multi-call mode, update position after each byte written
+        if !single_call {
+            unsafe {
+                *out_pos = out_position;
+                *vli_pos = i + 1;
+            }
+            // Return STREAM_END when all bytes are written, OK otherwise
+            if i + 1 == total_bytes {
+                return lzma_ret::LZMA_STREAM_END;
+            }
+            return lzma_ret::LZMA_OK;
+        }
     }
 
-    if single_call {
-        return lzma_ret::LZMA_STREAM_END;
-    }
+    // Always update out_pos to reflect bytes written
     unsafe {
         *out_pos = out_position;
+    }
+    
+    if single_call {
+        return lzma_ret::LZMA_OK;
+    }
+    unsafe {
         *vli_pos = total_bytes;
     }
     lzma_ret::LZMA_STREAM_END

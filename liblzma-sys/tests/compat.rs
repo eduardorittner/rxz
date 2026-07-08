@@ -73,7 +73,9 @@ fn run_c_test_function(
     }
 
     // Run test with specific function filter (tuktest supports filtering via env or args)
+    // Set current directory to tests_dir so test can find files/ subdirectory
     let run_output = Command::new(&test_bin)
+        .current_dir(&tests_dir)
         .env("LD_LIBRARY_PATH", &lib_dir)
         .env("TUKTEST_RUN", test_func) // tuktest filter
         .output()
