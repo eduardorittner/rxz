@@ -961,3 +961,299 @@ pub extern "C" fn lzma_stream_init(strm: *mut lzma_stream) -> lzma_ret {
     }
     lzma_ret::LZMA_OK
 }
+
+// ============================================================================
+// Additional FFI Stubs for Test Compatibility
+// ============================================================================
+// Note: Only add functions that don't already exist above
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_check_size(check: lzma_check) -> size_t {
+    // STUB: Phase 0 implementation
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_get_check_st() -> lzma_check {
+    // STUB: Phase 0 implementation
+    lzma_check::LZMA_CHECK_NONE
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_get_check_mt() -> lzma_check {
+    // STUB: Phase 0 implementation
+    lzma_check::LZMA_CHECK_NONE
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_supported_checks() -> u32 {
+    // STUB: Phase 0 implementation
+    0
+}
+
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_block_header_size_decode(header_size_byte: u8) -> size_t {
+    // STUB: Phase 0 implementation
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_stream_buffer_decode(
+    memlimit: *mut u64,
+    flags: u32,
+    allocator: *const lzma_allocator,
+    input: *const u8,
+    in_pos: *mut size_t,
+    in_size: size_t,
+    output: *mut u8,
+    out_pos: *mut size_t,
+    out_size: size_t,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_lzip_decoder(
+    strm: *mut lzma_stream,
+    memlimit: u64,
+    flags: u32,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_microlzma_decoder(
+    strm: *mut lzma_stream,
+    uncomp_size: lzma_vli,
+    comp_size: lzma_vli,
+    keep_first_byte: lzma_bool,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_microlzma_encoder(
+    strm: *mut lzma_stream,
+    options: *const c_void,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_str_to_filters(
+    str_: *const c_char,
+    error_pos: *mut size_t,
+    filters: *mut lzma_filter,
+    flags: u32,
+    allocator: *const lzma_allocator,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_str_from_filters(
+    str_: *mut *const c_char,
+    filters: *const lzma_filter,
+    error_pos: *mut size_t,
+    flags: u32,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_str_list_filters(
+    filters: *const lzma_filter,
+    error_pos: *mut size_t,
+) -> *const c_char {
+    // STUB: Phase 0 implementation
+    ptr::null()
+}
+
+// ============================================================================
+// Additional Index functions for test compatibility - STUB implementations
+// ============================================================================
+
+/// Opaque type for lzma_index_iter
+#[repr(C)]
+pub struct lzma_index_iter {
+    _private: [u8; 0],
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_memusage(streams: lzma_vli, blocks: lzma_vli) -> u64 {
+    // STUB: Phase 0 implementation
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_memused(idx: *const lzma_index) -> u64 {
+    // STUB: Phase 0 implementation
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_stream_flags(
+    idx: *mut lzma_index,
+    stream_flags: *const lzma_stream_flags,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_checks(idx: *const lzma_index) -> u32 {
+    // STUB: Phase 0 implementation
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_stream_padding(
+    idx: *mut lzma_index,
+    stream_padding: lzma_vli,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_stream_size(idx: *const lzma_index) -> lzma_vli {
+    // STUB: Phase 0 implementation
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_iter_init(iter: *mut lzma_index_iter, idx: *const lzma_index) {
+    // STUB: Phase 0 implementation
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_iter_rewind(iter: *mut lzma_index_iter) {
+    // STUB: Phase 0 implementation
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_iter_next(iter: *mut lzma_index_iter, mode: c_int) -> lzma_bool {
+    // STUB: Phase 0 implementation - always return true (no more data)
+    true
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_iter_locate(
+    iter: *mut lzma_index_iter,
+    target: lzma_vli,
+) -> lzma_bool {
+    // STUB: Phase 0 implementation - always return true (not found)
+    true
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_encoder(
+    strm: *mut lzma_stream,
+    idx: *const lzma_index,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_decoder(
+    strm: *mut lzma_stream,
+    idx: *mut *mut lzma_index,
+    memlimit: u64,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_buffer_encode(
+    idx: *const lzma_index,
+    buffer: *mut u8,
+    out_pos: *mut size_t,
+    out_size: size_t,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_buffer_decode(
+    idx: *mut *mut lzma_index,
+    memlimit: *mut u64,
+    allocator: *const lzma_allocator,
+    buffer: *const u8,
+    in_pos: *mut size_t,
+    in_size: size_t,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_filter_encoder_is_supported(filter: *const lzma_filter) -> lzma_bool {
+    // STUB: Phase 0 implementation
+    false
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_filter_decoder_is_supported(filter: *const lzma_filter) -> lzma_bool {
+    // STUB: Phase 0 implementation
+    false
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_stream_buffer_encode(
+    filters: *const lzma_filter,
+    check: lzma_check,
+    allocator: *const lzma_allocator,
+    src: *const u8,
+    src_size: size_t,
+    dest: *mut u8,
+    dest_size: *mut size_t,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_properties_encode(
+    filters: *const lzma_filter,
+    props: *mut u8,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_filters_free(
+    filters: *mut lzma_filter,
+    allocator: *const lzma_allocator,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_OK
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_properties_size(
+    props_size: *mut size_t,
+    filter: *const lzma_filter,
+) -> lzma_ret {
+    // STUB: Phase 0 implementation
+    lzma_ret::LZMA_PROG_ERROR
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lzma_index_hash_end(
+    index_hash: *mut lzma_index_hash,
+    allocator: *const lzma_allocator,
+) {
+    // STUB: Phase 0 implementation - nothing to free
+}
+

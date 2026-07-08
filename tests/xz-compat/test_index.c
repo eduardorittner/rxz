@@ -18,7 +18,7 @@
 // UNPADDED_SIZE_MIN
 // UNPADDED_SIZE_MAX
 // vli_ceil4
-#include "common/index.h"
+#include "common_index.h"
 
 
 #define MEMLIMIT (UINT64_C(1) << 20)

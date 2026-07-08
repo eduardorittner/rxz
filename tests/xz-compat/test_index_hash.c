@@ -17,7 +17,7 @@
 
 // Needed for UNPADDED_SIZE_MIN and UNPADDED_SIZE_MAX macro definitions
 // and index_size and vli_ceil4 helper functions
-#include "common/index.h"
+#include "common_index.h"
 
 
 static void
