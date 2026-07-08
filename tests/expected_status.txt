@@ -1,0 +1,47 @@
+# Expected test status for Phase 0
+# Format: test_name:expected_result
+# Results: FAIL, PASS, SKIP
+#
+# Phase 0: All tests should fail because we have stub implementations.
+# As implementations are completed in subsequent phases, update this file.
+
+# Phase 1 targets (version functions, basic types)
+test_vli:FAIL
+test_check:PASS
+
+# Phase 2 targets (integrity checks)
+# test_check moves to PASS after Phase 2
+
+# Phase 3 targets (stream flags & headers)
+test_stream_flags:FAIL
+
+# Phase 4 targets (block header)
+test_block_header:FAIL
+test_filter_flags:FAIL
+
+# Phase 5 targets (index structure)
+test_index:FAIL
+test_index_hash:FAIL
+
+# Phase 6 targets (LZMA2 decoder)
+test_stream_buffer_decode:FAIL
+test_microlzma:FAIL
+
+# Phase 7 targets (filter system)
+test_bcj_exact_size:FAIL
+test_filter_str:FAIL
+
+# Phase 8 targets (LZMA2 encoder)
+test_compress:FAIL
+test_memlimit:FAIL
+
+# Phase 9 targets (multi-threading)
+# (no specific tests, uses previous tests with MT options)
+
+# Phase 10 targets (CLI tool)
+test_files:FAIL
+test_suffix:FAIL
+test_scripts:FAIL
+
+# Hardware detection (should work early)
+test_hardware:PASS

@@ -1,0 +1,13 @@
+[package]
+name = "liblzma-sys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "C FFI wrapper for liblzma-core"
+links = "lzma"
+
+[dependencies]
+liblzma-core = { workspace = true }
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]

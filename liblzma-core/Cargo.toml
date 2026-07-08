@@ -1,0 +1,8 @@
+[package]
+name = "liblzma-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure Rust implementation of LZMA/XZ compression"
+
+[dependencies]

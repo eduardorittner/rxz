@@ -1,0 +1,1 @@
+//! Index encoding/decoding

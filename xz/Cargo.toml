@@ -1,0 +1,13 @@
+[package]
+name = "xz"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "XZ compression utility - Rust implementation"
+
+[[bin]]
+name = "xz"
+path = "src/main.rs"
+
+[dependencies]
+liblzma-sys = { path = "../liblzma-sys", version = "0.1.0" }
